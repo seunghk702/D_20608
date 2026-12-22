@@ -57,8 +57,7 @@ st.sidebar.markdown(
 def load_and_process_data():
     csv_files = glob.glob("*.csv")
     target_file = None
-    
-    # 우선순위: '대기질'이 포함된 파일 -> 없으면 아무 csv나 첫 번째 파일
+
     for f in csv_files:
         if "대기질" in f and "훈련" not in f and "시험" not in f:
             target_file = f
@@ -67,7 +66,7 @@ def load_and_process_data():
         target_file = csv_files[0]
     if target_file is None:
         raise FileNotFoundError("저장소 폴더에 CSV 파일이 없습니다.")
-        
+
     df = pd.read_csv(target_file)
     cond_neg = (df['PM10'] < 0) | (df['SO2'] < 0) | (df['PM2.5'] < 0) | (df['NO2'] < 0) | (df['CO'] < 0)
     cond_hum = df['Humidity'] > 100
@@ -79,15 +78,15 @@ def load_and_process_data():
 def train_models(df_clean):
     X = df_clean.drop('Air Quality', axis=1)
     y = df_clean['Air Quality']
-    
+
     X_train, X_test, y_train, y_test = train_test_split(
         X, y, test_size=0.2, random_state=42, stratify=y
     )
-    
+
     scaler = StandardScaler()
     X_train_s = scaler.fit_transform(X_train)
     X_test_s = scaler.transform(X_test)
-    
+
     # 1. 다항 로지스틱 회귀
     log_reg = LogisticRegression(max_iter=1000, random_state=42)
     log_reg.fit(X_train_s, y_train)
@@ -95,21 +94,8 @@ def train_models(df_clean):
     log_test_pred = log_reg.predict(X_test_s)
     log_test_acc = accuracy_score(y_test, log_test_pred)
     log_f1 = f1_score(y_test, log_test_pred, average='macro')
-    
+
     # 2. 선형 회귀 (비교용)
     grade_map = {'Good': 0, 'Moderate': 1, 'Poor': 2, 'Hazardous': 3}
     inv_map = {0: 'Good', 1: 'Moderate', 2: 'Poor', 3: 'Hazardous'}
-    lin_reg = LinearRegression()
-    lin_reg.fit(X_train_s, y_train.map(grade_map))
-    lin_pred_num = np.clip(np.round(lin_reg.predict(X_test_s)), 0, 3).astype(int)
-    lin_pred = pd.Series(lin_pred_num).map(inv_map)
-    lin_test_acc = accuracy_score(y_test, lin_pred)
-    lin_f1 = f1_score(y_test, lin_pred, average='macro')
-    
-    # 3. 랜덤 포레스트 (변수 중요도 계산용)
-    rf = RandomForestClassifier(n_estimators=100, random_state=42)
-    rf.fit(X_train, y_train)
-    importances = pd.Series(rf.feature_importances_ * 100, index=X.columns).sort_values(ascending=True)
-    
-    return {
-        "X_train": X
+    lin_reg = Linear
