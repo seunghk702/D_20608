@@ -6,18 +6,26 @@ import matplotlib.patches as mpatches
 import matplotlib.font_manager as fm
 import seaborn as sns
 import os
+import glob
 from sklearn.model_selection import train_test_split
 from sklearn.preprocessing import StandardScaler
 from sklearn.linear_model import LogisticRegression, LinearRegression
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import accuracy_score, confusion_matrix, f1_score
 
-# 한글 폰트 자동 설정 (Streamlit Cloud 리눅스 나눔폰트 & 로컬 환경 대응)
+# 페이지 기본 설정 (항상 가장 먼저 실행)
+st.set_page_config(
+    page_title="대기질 및 오염평가 분석 대시보드",
+    page_icon="🌍",
+    layout="wide"
+)
+
+# 한글 폰트 자동 설정 (Streamlit Cloud 나눔폰트 & 로컬 환경 대응)
 font_paths = [
     "/usr/share/fonts/truetype/nanum/NanumGothic.ttf",
     "/usr/share/fonts/truetype/nanum/NanumBarunGothic.ttf",
-    "C:/Windows/Fonts/malgun.ttf",  # 윈도우 로컬 테스트용
-    "/System/Library/Fonts/AppleSDGothicNeo.ttc"  # 맥 로컬 테스트용
+    "C:/Windows/Fonts/malgun.ttf",
+    "/System/Library/Fonts/AppleSDGothicNeo.ttc"
 ]
 for fp in font_paths:
     if os.path.exists(fp):
@@ -26,25 +34,16 @@ for fp in font_paths:
         break
 plt.rcParams["axes.unicode_minus"] = False
 
-# 페이지 기본 설정
-st.set_page_config(
-    page_title="대기질 및 오염평가 분석 대시보드",
-    page_icon="🌍",
-    layout="wide"
-)
-
 # 사이드바 메뉴 구성
 st.sidebar.title("🌍 분석 보고서 목차")
-menu = st.sidebar.radio(
-    "이동할 섹션을 선택하세요:",
-    [
-        "1. 개요 및 데이터 살펴보기",
-        "2. 데이터 전처리 & 분할",
-        "3. 심층 분석 및 시각화",
-        "4. 모델 비교 및 학습 결과",
-        "5. 실시간 대기질 예측기"
-    ]
-)
+MENU_ITEMS = [
+    "1. 개요 및 데이터 살펴보기",
+    "2. 데이터 전처리 & 분할",
+    "3. 심층 분석 및 시각화",
+    "4. 모델 비교 및 학습 결과",
+    "5. 실시간 대기질 예측기"
+]
+menu = st.sidebar.radio("이동할 섹션을 선택하세요:", MENU_ITEMS)
 
 st.sidebar.markdown("---")
 st.sidebar.markdown(
@@ -53,14 +52,27 @@ st.sidebar.markdown(
     "(https://www.kaggle.com/datasets/mujtabamatin/air-quality-and-pollution-assessment)"
 )
 
-# 데이터 로드 및 전처리 캐싱
+# CSV 파일 자동 탐색 및 데이터 로드
 @st.cache_data
 def load_and_process_data():
-    df = pd.read_csv("대기질 및 오염평가.csv")
+    csv_files = glob.glob("*.csv")
+    target_file = None
+    
+    # 우선순위: '대기질'이 포함된 파일 -> 없으면 아무 csv나 첫 번째 파일
+    for f in csv_files:
+        if "대기질" in f and "훈련" not in f and "시험" not in f:
+            target_file = f
+            break
+    if target_file is None and csv_files:
+        target_file = csv_files[0]
+    if target_file is None:
+        raise FileNotFoundError("저장소 폴더에 CSV 파일이 없습니다.")
+        
+    df = pd.read_csv(target_file)
     cond_neg = (df['PM10'] < 0) | (df['SO2'] < 0) | (df['PM2.5'] < 0) | (df['NO2'] < 0) | (df['CO'] < 0)
     cond_hum = df['Humidity'] > 100
     df_clean = df[~(cond_neg | cond_hum)].copy()
-    return df, df_clean, cond_neg.sum(), cond_hum.sum(), (cond_neg & cond_hum).sum()
+    return target_file, df, df_clean, int(cond_neg.sum()), int(cond_hum.sum()), int((cond_neg & cond_hum).sum())
 
 # 모델 학습 캐싱
 @st.cache_resource
@@ -100,22 +112,4 @@ def train_models(df_clean):
     importances = pd.Series(rf.feature_importances_ * 100, index=X.columns).sort_values(ascending=True)
     
     return {
-        "X_train": X_train, "X_test": X_test, "y_train": y_train, "y_test": y_test,
-        "scaler": scaler, "log_reg": log_reg,
-        "log_train_acc": log_train_acc, "log_test_acc": log_test_acc, "log_f1": log_f1,
-        "log_test_pred": log_test_pred,
-        "lin_test_acc": lin_test_acc, "lin_f1": lin_f1,
-        "importances": importances
-    }
-
-# 데이터 불러오기
-try:
-    df_raw, df_clean, neg_cnt, hum_cnt, overlap_cnt = load_and_process_data()
-    model_data = train_models(df_clean)
-except FileNotFoundError:
-    st.error("🚨 '대기질 및 오염평가.csv' 파일을 찾을 수 없습니다. main.py와 같은 폴더에 CSV 파일을 넣어주세요.")
-    st.stop()
-
-# ==========================================
-# 1. 개요 및 데이터 살펴보기
-# =================================
+        "X_train": X
